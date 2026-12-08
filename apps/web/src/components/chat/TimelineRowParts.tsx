@@ -1,5 +1,6 @@
 import { useMessages } from "gt-react";
 import { type ReactNode } from "react";
+import { observeActivityShimmer } from "~/lib/activityShimmer";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
@@ -51,11 +52,15 @@ export function ActivityShimmerOverlay({
 }) {
   return (
     <span
+      ref={observeActivityShimmer}
       aria-hidden
-      className="live-activity-focus pointer-events-none absolute inset-y-0 select-none"
+      className="live-activity-focus pointer-events-none absolute inset-y-0 left-0 overflow-hidden select-none"
     >
-      <span className="live-activity-focus-counter block">
-        <span className={cn("live-activity-focus-aligned block text-foreground", className)}>
+      <span data-shimmer-counter className="live-activity-focus-counter block">
+        <span
+          data-shimmer-aligned
+          className={cn("live-activity-focus-aligned block text-foreground", className)}
+        >
           {children}
         </span>
       </span>

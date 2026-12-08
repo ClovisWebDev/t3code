@@ -38,6 +38,7 @@ import {
 import {
   Animated as NativeAnimated,
   type ColorValue,
+  Easing,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -126,7 +127,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { startShimmerSteps } from "./work-shimmer-steps";
+import { startShimmerCycle } from "./work-shimmer-cycle";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 
 const SHIMMER_WIDTH = 72;
@@ -299,18 +300,34 @@ export function ShimmeringWorkContent(props: {
   const gradientId = `work-shimmer-${useId().replaceAll(":", "")}`;
   const contentWidth = Math.min(
     availableWidth,
-    (props.showIcon ? SHIMMER_ICON_AND_GAP_WIDTH : 0) + Math.ceil(textWidth),
+    (props.showIcon ? SHIMMER_ICON_AND_GAP_WIDTH : 0) + textWidth,
   );
+  const hasContentWidth = contentWidth > 0;
 
-  // Uses a native Animated value instead of Reanimated, whose per-frame commits
-  // starve React's while commit pausing is disabled (package.json). See
-  // docs/internals/16_performance-regressions.md.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- steps the native shimmer value on timers while visible and active, and stops them on cleanup
+  // Uses React Native's native Animated driver instead of Reanimated, whose
+  // per-frame commits starve React's while commit pausing is disabled
+  // (package.json). Sweeps stop between pulses so idle pauses draw zero frames.
+  // See docs/internals/16_performance-regressions.md.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives the native shimmer sweep cycle while visible and active, and stops it on cleanup
   useEffect(() => {
-    progress.setValue(0);
-    if (contentWidth <= 0 || reducedMotion || !appIsActive || !screenIsFocused) return;
-    return startShimmerSteps(progress);
-  }, [appIsActive, contentWidth, progress, reducedMotion, screenIsFocused]);
+    if (!hasContentWidth || reducedMotion || !appIsActive || !screenIsFocused) {
+      progress.setValue(0);
+      return;
+    }
+    return startShimmerCycle({
+      reset: () => progress.setValue(0),
+      sweep: (durationMs, onComplete) => {
+        const animation = NativeAnimated.timing(progress, {
+          toValue: 1,
+          duration: durationMs,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        });
+        animation.start(({ finished }) => onComplete(finished));
+        return () => animation.stop();
+      },
+    });
+  }, [appIsActive, hasContentWidth, progress, reducedMotion, screenIsFocused]);
 
   // The React Compiler memoizes these, so re-renders don't rebuild the native
   // animation nodes.
@@ -326,7 +343,7 @@ export function ShimmeringWorkContent(props: {
   return (
     <View
       className={cn("min-w-0 flex-1 overflow-hidden", props.className)}
-      onLayout={(event) => setAvailableWidth(event.nativeEvent.layout.width)}
+      onLayout={(event) => setAvailableWidth(Math.ceil(event.nativeEvent.layout.width))}
     >
       <ShimmerWorkContent
         textClassName={props.textClassName}
@@ -340,7 +357,7 @@ export function ShimmeringWorkContent(props: {
         showIcon={props.showIcon}
         themeAppearance={props.themeAppearance}
         toolIcon={props.toolIcon}
-        onTextLayout={(event) => setTextWidth(event.nativeEvent.lines[0]?.width ?? 0)}
+        onTextLayout={(event) => setTextWidth(Math.ceil(event.nativeEvent.lines[0]?.width ?? 0))}
       />
       {!reducedMotion && appIsActive && screenIsFocused && contentWidth > 0 ? (
         <NativeAnimated.View
